@@ -194,17 +194,14 @@ for (const [label, forbidden] of renderedHtmlTransforms) {
   }
 }
 
-const vercel = JSON.parse(
-  await readFile(join(siteDirectory, "vercel.json"), "utf8"),
-);
-const getStarted = vercel.redirects?.find(
-  (redirect) => redirect.source === "/get-started",
-);
-if (
-  getStarted?.destination !== "/docs/quickstart"
-  || getStarted.permanent !== true
-) {
+const redirects = (await readFile(join(siteDirectory, "_redirects"), "utf8"))
+  .split("\n")
+  .map((line) => line.trim().split(/\s+/).join(" "));
+if (!redirects.includes("/get-started /docs/quickstart 308")) {
   throw new Error("/get-started must redirect permanently to /docs/quickstart");
+}
+if (!redirects.includes("/install /install.ps1 200")) {
+  throw new Error("/install must serve install.ps1");
 }
 
 const textToCheck = [

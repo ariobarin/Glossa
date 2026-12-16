@@ -24,3 +24,4 @@ dist/
 /site/support.html
 /site/terms.html
 .plugin-build/
+.wrangler/
