@@ -1,0 +1,18 @@
+// Cloudflare Workers config for the public website, glossa.sh. Static files only, no Worker code.
+// Redirects and the /install rewrite live in site/_redirects, response headers in site/_headers.
+// The relay at mcp.glossa.sh is separate and runs on Heroku.
+{
+  "name": "glossa-site",
+  "account_id": "354c35677f8c000065c43faecc2c38f5",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "glossa.sh", "custom_domain": true },
+    { "pattern": "www.glossa.sh", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./site",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

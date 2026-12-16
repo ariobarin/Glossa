@@ -31,9 +31,9 @@ Read `docs/architecture.md` and `docs/security.md` before changing trust boundar
 
 ## Website builds
 
-Edit Markdown sources, not generated HTML. `npm run docs:build` generates the eight documentation pages, and `npm run site:check` validates them. Only the handwritten `site/index.html` stays tracked. CI and Vercel regenerate documentation before validation or deployment.
+Edit Markdown sources, not generated HTML. `npm run docs:build` generates the eight documentation pages, and `npm run site:check` validates them. Only the handwritten `site/index.html` stays tracked. CI and the Cloudflare build regenerate documentation before validation or deployment.
 
-Keep Vercel's Root Directory set to `site` and enable **Include source files outside of the Root Directory in the Build Step**. The commands in `site/vercel.json` use npm's project-root discovery to find the shared generator and Markdown sources.
+The site is the Cloudflare Worker `glossa-site`, static files only, configured in `wrangler.jsonc`. Redirects and the `/install` rewrite live in `site/_redirects`, and response headers in `site/_headers`. To deploy by hand, run `npm run docs:build && npm run site:check && npx wrangler@4.175.0 deploy`. Cloudflare also hosts DNS for `glossa.sh`; keep the `mcp` record DNS only, because it points at the relay on Heroku.
 
 ## HUD visual changes
 

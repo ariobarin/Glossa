@@ -2,7 +2,7 @@
 
 These terms govern use of the managed Glossa relay, website, app, and published command-line client.
 
-*Last updated August 7, 2026*
+*Last updated December 16, 2026*
 
 ## Service
 
@@ -38,7 +38,7 @@ You retain your rights in source code, files, command input, and command output 
 
 ## Third-party services
 
-Glossa depends on third-party services including ChatGPT or another MCP client, Auth0, Heroku, Vercel, GitHub, and npm. Their separate terms and policies apply to their services. Glossa is not made by or endorsed by OpenAI.
+Glossa depends on third-party services including ChatGPT or another MCP client, Auth0, Heroku, Cloudflare, GitHub, and npm. Their separate terms and policies apply to their services. Glossa is not made by or endorsed by OpenAI.
 
 ## Availability and changes
 

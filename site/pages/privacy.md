@@ -2,7 +2,7 @@
 
 Glossa routes requests between an authenticated ChatGPT or MCP client and a local project that you explicitly expose from your computer.
 
-*Last updated October 21, 2026*
+*Last updated December 16, 2026*
 
 Public Glossa does not support processing payment-card data subject to PCI DSS, protected health information, government identifiers, access credentials, or authentication secrets. Do not expose a workspace containing those categories to the public app. See [Security and permissions](/security).
 
@@ -36,7 +36,7 @@ The Glossa CLI stores OAuth and device credentials on the user's computer using 
 
 ## Service providers
 
-Glossa relies on Auth0 for authentication, Heroku for the managed relay and database, Better Stack for relay logs, and Vercel for the public website. Better Stack receives Heroku's request logs, which include IP address, request time, path, and status, plus the relay's own metadata-only event and error logs, and keeps them for eight days. GitHub and npm distribute the repository and CLI package. These providers process the data needed for their part of the service under their own terms and privacy practices.
+Glossa relies on Auth0 for authentication, Heroku for the managed relay and database, Better Stack for relay logs, and Cloudflare for the public website and DNS. Better Stack receives Heroku's request logs, which include IP address, request time, path, and status, plus the relay's own metadata-only event and error logs, and keeps them for eight days. GitHub and npm distribute the repository and CLI package. These providers process the data needed for their part of the service under their own terms and privacy practices.
 
 ChatGPT or another connected MCP client receives the file contents, command details, and command output returned in response to its requests. That client processes and retains data under its own terms, privacy policy, workspace settings, and model-data controls.
 
