@@ -946,20 +946,21 @@ function wrapDetailValue(value: string, width: number): string[] {
   const characters = Array.from(value);
   if (characters.length <= width) return [value];
   const lines: string[] = [];
-  let remaining = characters;
-  while (remaining.length > width) {
+  // Advance an offset; copying the remaining text for every line is quadratic.
+  let start = 0;
+  while (characters.length - start > width) {
     let cut = width;
     for (let index = width - 1; index >= Math.floor(width * 0.55); index -= 1) {
-      if (remaining[index] === " ") {
+      if (characters[start + index] === " ") {
         cut = index;
         break;
       }
     }
-    lines.push(remaining.slice(0, cut).join(""));
-    remaining = remaining.slice(cut);
-    while (remaining[0] === " ") remaining = remaining.slice(1);
+    lines.push(characters.slice(start, start + cut).join(""));
+    start += cut;
+    while (characters[start] === " ") start += 1;
   }
-  if (remaining.length > 0) lines.push(remaining.join(""));
+  if (start < characters.length) lines.push(characters.slice(start).join(""));
   return lines;
 }
 

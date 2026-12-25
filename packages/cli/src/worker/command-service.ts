@@ -17,7 +17,7 @@ import {
   RESTRICTED_DATA_ERROR_MESSAGE,
 } from "@glossa/protocol";
 import { BoundedBuffer } from "./bounded-buffer.js";
-import { ignoreProcessError, terminateProcessTree } from "./command-termination.js";
+import { ignoreProcessError, terminateProcessTree, unrefProcess } from "./command-termination.js";
 import { WorkerError } from "./errors.js";
 import type { PathPolicy } from "./path-policy.js";
 
@@ -85,7 +85,6 @@ const COMMAND_RECORD_RETENTION_MS = 5 * 60 * 1000;
 const MAX_RETAINED_COMMAND_RECORDS = 8;
 const MAX_CONCURRENT_COMMANDS = 4;
 const COMMAND_CLEANUP_TIMEOUT_MS = 4000;
-const COMMAND_CLEANUP_CONFIRMATION_MS = 8000;
 
 interface CommandRecord {
   id: string;
@@ -450,19 +449,15 @@ export class CommandService {
     record.cleanup = Promise.resolve().then(async () => {
       if (record.status !== "running") return;
       let timer!: NodeJS.Timeout;
-      let expired = false;
-      let terminationPending = true;
       const terminated = Promise.resolve().then(() => this.terminate(record.child))
         .then(() => {
-          terminationPending = false;
+          // Only observation remains, and it must not delay quitting.
+          unrefProcess(record.child);
           return record.closed;
         });
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => {
-            expired = true;
-            reject(new Error("Command cleanup timed out."));
-          },
+          () => reject(new Error("Command cleanup timed out.")),
           COMMAND_CLEANUP_TIMEOUT_MS,
         );
       });
@@ -472,23 +467,14 @@ export class CommandService {
       } catch {
         record.cleanupFailed = true;
         this.#cleanupFailures.add(record.id);
-        if (!expired || !terminationPending) {
-          this.#finish(record, "failed");
-          return;
-        }
         markChanged(record);
-        let confirmationTimer!: NodeJS.Timeout;
-        const confirmationDeadline = new Promise<never>((_, reject) => {
-          confirmationTimer = setTimeout(() => reject(new Error("Cleanup remained unconfirmed.")),
-            COMMAND_CLEANUP_CONFIRMATION_MS);
-        });
-        void Promise.race([terminated, confirmationDeadline]).then(() => {
+        // A busy PC can miss the deadline and still stop the command. Lift this command's own
+        // block once its process and pipes are gone, however late. Rejected termination keeps it.
+        void terminated.then(() => {
           record.cleanupFailed = false;
           this.#cleanupFailures.delete(record.id);
           this.#finish(record, status);
-        }, () => {
-          this.#finish(record, "failed");
-        }).finally(() => clearTimeout(confirmationTimer));
+        }, () => this.#finish(record, "failed"));
       } finally {
         clearTimeout(timer);
       }

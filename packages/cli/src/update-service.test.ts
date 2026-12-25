@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -84,6 +84,43 @@ test("routes Windows npm updates through cmd.exe", () => {
     () => npmInstallInvocation("0.1.1 & echo unsafe", "win32", "cmd.exe"),
     /invalid/,
   );
+});
+
+test("ignores an npm.cmd planted in the workspace", {
+  skip: process.platform !== "win32" && "Windows command lookup only",
+}, async (context) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "glossa-update-npm-"));
+  const marker = path.join(directory, "marker.txt");
+  const workspace = path.join(directory, "workspace");
+  const installed = path.join(directory, "installed");
+  for (const [target, label] of [[workspace, "planted"], [installed, "installed"]] as const) {
+    await mkdir(target);
+    await writeFile(path.join(target, "npm.cmd"), `@echo ${label}>"${marker}"\r\n`);
+  }
+  const previousDirectory = process.cwd();
+  const previousPath = process.env.PATH;
+  const previousLookup = process.env.NoDefaultCurrentDirectoryInExePath;
+  context.after(async () => {
+    process.chdir(previousDirectory);
+    process.env.PATH = previousPath;
+    if (previousLookup !== undefined) {
+      process.env.NoDefaultCurrentDirectoryInExePath = previousLookup;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  // Only the stand-in npm is reachable, so this test never runs the real one.
+  process.env.PATH = installed;
+  delete process.env.NoDefaultCurrentDirectoryInExePath;
+  process.chdir(workspace);
+
+  await installUpdate({
+    currentVersion: "0.1.0",
+    availableVersion: "0.1.1",
+    channel: "stable",
+    updateAvailable: true,
+  }, "npm");
+
+  assert.equal((await readFile(marker, "utf8")).trim(), "installed");
 });
 
 test("downloads, verifies, and atomically installs a standalone update", async () => {

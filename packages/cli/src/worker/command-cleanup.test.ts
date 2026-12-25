@@ -185,6 +185,50 @@ for (const otherFailure of [false, true]) {
   });
 }
 
+test("an exit confirmed after the cleanup deadline restores command starts", async (context) => {
+  // taskkill reports success before a busy PC delivers the exit, so termination settles at once.
+  const { root, commands } = await fixture(context, async () => {});
+  const started = await commands.start({
+    argv: [process.execPath, "-e", `
+      setInterval(() => { if (require('node:fs').existsSync('release')) process.exit(0); }, 50);
+      setTimeout(() => process.exit(0), 60000);
+    `],
+    waitMs: 0,
+  });
+  await assert.rejects(commands.cancel(started.commandId), { code: "command_cleanup_failed" });
+  await assert.rejects(commands.start({ argv: [process.execPath, "--version"] }), {
+    code: "command_cleanup_failed",
+  });
+  await writeFile(path.join(root, "release"), "");
+  let status: string | undefined;
+  for (let attempt = 0; status === undefined && attempt < 150; attempt += 1) {
+    await delay(100);
+    status = await commands.get(started.commandId).then((command) => command.status, () => undefined);
+  }
+  assert.equal(status, "canceled");
+  const next = await commands.start({ argv: [process.execPath, "--version"], waitMs: 5000 });
+  assert.notEqual(next.status, "failed");
+});
+
+test("a taskkill that cannot run falls back to the process handle", {
+  skip: process.platform !== "win32",
+}, async (context) => {
+  const { commands } = await fixture(context);
+  const started = await commands.start({
+    argv: [process.execPath, "-e", "setTimeout(() => {}, 60000)"],
+    waitMs: 0,
+  });
+  const searchPath = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    assert.equal((await commands.cancel(started.commandId)).status, "canceled");
+  } finally {
+    process.env.PATH = searchPath;
+  }
+  const next = await commands.start({ argv: [process.execPath, "--version"], waitMs: 5000 });
+  assert.notEqual(next.status, "failed");
+});
+
 test("a stalled termination boundary has a deadline and disables further starts", async (context) => {
   const { commands } = await fixture(context, () => new Promise<void>(() => {}));
   const neighbor = await commands.start({

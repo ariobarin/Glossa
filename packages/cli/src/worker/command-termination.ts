@@ -1,8 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { Socket } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
 const TERMINATION_GRACE_MS = 2000;
-const WINDOWS_TERMINATION_TIMEOUT_MS = 10_000;
+// taskkill alone can take close to 20 seconds on a saturated PC.
+const WINDOWS_TERMINATION_TIMEOUT_MS = 30_000;
 
 export async function terminateProcessTree(
   child: ChildProcessWithoutNullStreams,
@@ -47,6 +49,10 @@ export async function terminateProcessTree(
       };
       killer.once("error", onError);
       killer.once("close", onClose);
+    }).catch(() => {
+      // Node still holds the root's own handle, so this needs no new process and cannot hit a
+      // reused PID. The caller still waits for the exit and for any descendant holding the pipes.
+      child.kill("SIGKILL");
     });
     return;
   }
@@ -64,6 +70,12 @@ export async function terminateProcessTree(
   if (!signalGroup("SIGTERM")) return;
   await delay(TERMINATION_GRACE_MS);
   signalGroup("SIGKILL");
+}
+
+/** Keeps observing a process without keeping Glossa open for it. */
+export function unrefProcess(child: ChildProcessWithoutNullStreams): void {
+  child.unref();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) (stream as Socket).unref();
 }
 
 export function ignoreProcessError(): void {}
