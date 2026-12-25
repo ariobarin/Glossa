@@ -38,7 +38,7 @@ export const deviceNameSchema = z
   .string()
   .trim()
   .min(1)
-  .max(80)
+  .max(80, { abort: true })
   .regex(/^[^\u0000-\u001f\u007f]+$/, "Device name contains control characters")
   .refine((value) => !stringContainsRestrictedAuthenticationData(value), {
     message: "Device name appears to contain restricted authentication data.",
@@ -48,7 +48,7 @@ export const workspaceLabelSchema = z
   .string()
   .trim()
   .min(1)
-  .max(80)
+  .max(80, { abort: true })
   .regex(
     /^[^\u0000-\u001f\u007f]+$/,
     "Workspace label contains control characters",
@@ -709,6 +709,7 @@ const WORKER_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   destination_exists: "The destination already exists.",
   directory_not_empty: "Directory not empty. recursive: true deletes its contents.",
   root_operation_refused: "The exposed workspace root cannot be deleted or moved.",
+  git_metadata_refused: "Git metadata cannot be changed without system access.",
   unsupported_path_type: "Only regular files and directories are supported by this operation.",
   invalid_destination: "A directory cannot be moved inside itself.",
   write_access_disabled: "This workspace is read-only.",

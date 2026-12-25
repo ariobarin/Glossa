@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { Router } from "express";
+import { json, Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -31,6 +31,8 @@ import {
 } from "./relay-timing.js";
 
 export const MAX_RELAY_JSON_BYTES = 16 * MAX_TEXT_BYTES;
+const MAX_CONTROL_JSON_BYTES = 16 * 1024;
+export const MAX_COMPRESSED_JSON_BYTES = MAX_TEXT_BYTES;
 export const PAIRING_CODE_TTL_MS = 10 * 60_000;
 
 const enrollSchema = z
@@ -77,6 +79,30 @@ const heartbeatSchema = z.object({
   workerId: workerIdSchema,
   generation: z.string().uuid(),
 }).strict();
+
+// A few kilobytes of gzip can expand to the full 16 MiB limit and block the
+// event loop while it parses. Routes that carry file contents therefore
+// authenticate the caller before reading the body, and every other route
+// accepts only small uncompressed bodies.
+const LARGE_BODY_ROUTE = /^(?:\/|\/mcp\/?|\/device\/result\/?)$/i;
+const parseControlBody = json({ limit: MAX_CONTROL_JSON_BYTES, inflate: false });
+const parseLargeBody = json({ limit: MAX_RELAY_JSON_BYTES, inflate: false });
+// Signing in is free, so an account alone must not buy 16 MiB of parsing for
+// 16 KB of gzip. No known caller compresses its requests, but one that does still
+// works up to 1 MiB unpacked. The size is checked while unpacking, so a larger
+// body is dropped at that point.
+const parseCompressedBody = json({ limit: MAX_COMPRESSED_JSON_BYTES });
+
+async function readLargeBody(request: Request, response: Response): Promise<void> {
+  const encoding = request.headers["content-encoding"]?.toLowerCase() || "identity";
+  const parse = encoding === "identity" ? parseLargeBody : parseCompressedBody;
+  await new Promise<void>((resolve, reject) => {
+    parse(request, response, (error?: unknown) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
 
 class RequestDeadlineError extends Error {}
 
@@ -433,6 +459,11 @@ export function buildRoutes(
     const source = request.ip || request.socket.remoteAddress || "unknown";
     if (rejectRateLimit(response, ipRateLimiter, source)) return;
     next();
+  });
+
+  router.use((request, response, next) => {
+    if (LARGE_BODY_ROUTE.test(request.path)) next();
+    else parseControlBody(request, response, next);
   });
 
   router.get("/.well-known/openai-apps-challenge", (_request, response) => {
@@ -834,6 +865,7 @@ export function buildRoutes(
       runBeforeDeadline,
     );
     if (!identity) return;
+    await readLargeBody(request, response);
     const parsed = workerResultRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       rejectInvalidInput(response);
@@ -939,6 +971,7 @@ export function buildRoutes(
       const accountId = await activeAccountId(request, response, store);
       if (!accountId) return;
       if (rejectRateLimit(response, mcpRateLimiter, accountId)) return;
+      await readLargeBody(request, response);
       if (usage) {
         usage.increment("mcp_requests");
         const toolCalls = countToolCalls(request.body);

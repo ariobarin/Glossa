@@ -2,14 +2,20 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import express from "express";
 import { MAX_TEXT_BYTES, type WorkerJob } from "@glossa/protocol";
 import type { AuthenticatedRequest } from "./auth.js";
 import { loadConfig } from "./config.js";
 import { MCP_SERVER_VERSION } from "./mcp.js";
 import { FixedWindowRateLimiter } from "./rate-limit.js";
+import { requestErrorHandler } from "./request-errors.js";
 import { RouterState } from "./router-state.js";
-import { buildRoutes, MAX_RELAY_JSON_BYTES } from "./routes.js";
+import {
+  buildRoutes,
+  MAX_COMPRESSED_JSON_BYTES,
+  MAX_RELAY_JSON_BYTES,
+} from "./routes.js";
 import type { DeviceRecord, PairingRecord, RelayStore } from "./store.js";
 
 const accountId = "00000000-0000-4000-8000-000000000001";
@@ -328,6 +334,127 @@ test("accepts a maximum text payload after JSON escaping", async (context) => {
     body,
   });
   assert.equal(response.status, 204);
+});
+
+test("reads large bodies only after identifying the caller", async (context) => {
+  const state = new RouterState();
+  const session = state.register(accountId, deviceId, "Test PC", workerId);
+  const config = loadConfig({
+    NODE_ENV: "test",
+    DATABASE_URL: "postgres://localhost/glossa",
+    GLOSSA_PUBLIC_ORIGIN: "https://relay.glossa.test",
+    GLOSSA_AUTH0_ISSUER: "https://identity.glossa.test/",
+    GLOSSA_AUTH0_AUDIENCE: "https://relay.glossa.test/",
+  });
+  const app = express();
+  app.use(buildRoutes(config, {
+    ...unusedStore,
+    accountIdForSubject: async () => accountId,
+    touchDevice: async () => true,
+    createPairing: async () => {},
+  }, state, {
+    authFactory: () => (request, response, next) => {
+      if (!request.header("authorization")) {
+        response.status(401).end();
+        return;
+      }
+      (request as AuthenticatedRequest).auth = {
+        subject: "google-oauth2|account",
+        scopes: new Set(),
+        claims: {},
+      };
+      next();
+    },
+  }));
+  app.use(requestErrorHandler(() => {}));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  context.after(() => server.close());
+  const { port } = server.address() as AddressInfo;
+  const post = async (
+    path: string,
+    body: string | Buffer,
+    headers: Record<string, string> = {},
+  ): Promise<number> => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: "POST",
+      headers: {
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: new Uint8Array(Buffer.from(body)),
+    });
+    await response.arrayBuffer();
+    return response.status;
+  };
+  const user = { authorization: "Bearer user" };
+  const worker = { authorization: `Worker ${session.workerToken}` };
+  const padding = "x".repeat(MAX_TEXT_BYTES);
+
+  // A malformed body answers 401, not 400, when it is never parsed.
+  assert.equal(await post("/mcp", "{"), 401);
+  assert.equal(await post("/device/result", "{", { authorization: "Worker no" }), 401);
+  assert.equal(await post("/mcp", "{", user), 400);
+  assert.equal(await post("/device/result", "{", worker), 400);
+
+  const listTools = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/list",
+    params: { _meta: { padding } },
+  });
+  for (const path of ["/", "/mcp", "/mcp/", "/MCP"]) {
+    assert.equal(await post(path, listTools, user), 200, path);
+  }
+  assert.equal(await post("/device/result", JSON.stringify({
+    workerId,
+    result: {
+      requestId: "00000000-0000-4000-8000-000000000004",
+      ok: false,
+      error: { code: "worker_failure", message: padding.slice(0, 100) },
+    },
+  }) + " ".repeat(MAX_TEXT_BYTES), worker), 202);
+
+  const pairing = JSON.stringify({ name: "Laptop" });
+  assert.equal(await post("/v1/pairings", pairing), 201);
+  assert.equal(await post("/v1/pairings", pairing + " ".repeat(16 * 1024)), 413);
+  assert.equal(
+    await post("/v1/pairings", gzipSync(pairing), { "content-encoding": "gzip" }),
+    415,
+  );
+
+  // Signed-in callers may compress ordinary requests, but not a few kilobytes
+  // that unpack to the full uncompressed limit.
+  const small = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const bomb = small + " ".repeat(MAX_RELAY_JSON_BYTES - small.length);
+  const justOver = small + " ".repeat(MAX_COMPRESSED_JSON_BYTES + 1 - small.length);
+  const atLimit = justOver.slice(0, -1);
+  assert.equal(await post("/mcp", bomb, user), 200);
+  assert.equal(await post("/mcp", small, { ...user, "content-encoding": "identity" }), 200);
+  for (const [encoding, compress] of [
+    ["gzip", gzipSync],
+    ["GZIP", gzipSync],
+    ["deflate", deflateSync],
+    ["br", brotliCompressSync],
+  ] as const) {
+    const headers = { ...user, "content-encoding": encoding };
+    assert.equal(await post("/mcp", compress(small), headers), 200, encoding);
+    assert.equal(await post("/mcp", compress(atLimit), headers), 200, encoding);
+    assert.equal(await post("/mcp", compress(justOver), headers), 413, encoding);
+    assert.ok(compress(bomb).byteLength < 20_000);
+    assert.equal(await post("/mcp", compress(bomb), headers), 413, encoding);
+    assert.equal(
+      await post("/device/result", compress(bomb), { ...worker, "content-encoding": encoding }),
+      413,
+      encoding,
+    );
+  }
+  assert.equal(
+    await post("/mcp", gzipSync(gzipSync(small)), { ...user, "content-encoding": "gzip, gzip" }),
+    415,
+  );
+  assert.equal(await post("/mcp", gzipSync(bomb), { "content-encoding": "gzip" }), 401);
 });
 
 test("uses worker credentials without repeating device authentication", async (context) => {

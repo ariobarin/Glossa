@@ -2,6 +2,7 @@ import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { generateDeviceToken, verifyDeviceSecret } from "./device-token.js";
 import { relayPoolOptions } from "./database-options.js";
+import { log, safeErrorFields } from "./log.js";
 import { writeUsageRows, type UsageRow } from "./usage-counters.js";
 
 export interface DeviceRecord {
@@ -76,6 +77,10 @@ function toPairingRecord(row: PairingRow): PairingRecord {
   };
 }
 
+function logConnectionLost(error: Error): void {
+  log("warn", "database_connection_lost", safeErrorFields(error));
+}
+
 export class Store implements RelayStore {
   readonly #pool: Pool;
 
@@ -83,6 +88,9 @@ export class Store implements RelayStore {
     this.#pool =
       pool ??
       new Pool(relayPoolOptions(databaseUrl));
+    // The pool replaces a lost connection on the next query. Without a
+    // listener, Node treats the event as an uncaught exception and exits.
+    this.#pool.on("error", logConnectionLost);
   }
 
   async close(): Promise<void> {
@@ -367,16 +375,22 @@ export class Store implements RelayStore {
 
   async transaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.#pool.connect();
+    // The pool only listens to idle clients, so a checked-out one needs its own.
+    client.on("error", logConnectionLost);
+    let broken = false;
     try {
       await client.query("BEGIN");
       const value = await callback(client);
       await client.query("COMMIT");
       return value;
     } catch (error) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => {
+        broken = true;
+      });
       throw error;
     } finally {
-      client.release();
+      client.off("error", logConnectionLost);
+      client.release(broken);
     }
   }
 }

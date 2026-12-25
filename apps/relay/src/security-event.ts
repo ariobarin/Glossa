@@ -7,6 +7,7 @@ export type RelaySecuritySurface =
 export type RelaySecurityCategory =
   | "authentication_required"
   | "invalid_token"
+  | "signing_keys_unavailable"
   | "identity_not_allowed"
   | "insufficient_scope";
 

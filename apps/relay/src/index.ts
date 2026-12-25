@@ -2,7 +2,7 @@ import express from "express";
 import { loadConfig } from "./config.js";
 import { Store } from "./store.js";
 import { RouterState } from "./router-state.js";
-import { buildRoutes, MAX_RELAY_JSON_BYTES } from "./routes.js";
+import { buildRoutes } from "./routes.js";
 import { buildPanel } from "./panel.js";
 import { log, safeErrorFields } from "./log.js";
 import { requestErrorHandler } from "./request-errors.js";
@@ -31,7 +31,6 @@ const usage = new UsageCounters({
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-app.use(express.json({ limit: MAX_RELAY_JSON_BYTES }));
 const panel = buildPanel(config, store, state);
 if (panel) app.use("/panel", panel);
 app.use(buildRoutes(config, store, state, { usage }));
