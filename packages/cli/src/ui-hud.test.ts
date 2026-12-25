@@ -182,6 +182,28 @@ test("Activity inspect only advertises hidden content when it actually overflows
   assert.match(short.split("\n").at(-1)!, /↓ \d+ more\s+Esc Back/);
 });
 
+test("Activity inspect redraws a very long command quickly", () => {
+  const job = {
+    type: "run_command" as const,
+    requestId: "request-long",
+    shellCommand: `${"npm run check -- ".repeat(16 * 1024)}LAST-WORD`,
+    timeoutMs: 1_000,
+  };
+  const state = {
+    ...applyHudEvent(connectedState(), { type: "activity", phase: "started", job }),
+    view: "activity-detail" as const,
+    activitySelection: job.requestId,
+    activityDetailScroll: Number.MAX_SAFE_INTEGER,
+  };
+  // CPU time, not wall time, so a busy test machine does not fail this.
+  const before = process.cpuUsage();
+  const output = renderHud(state, 80, false, 24);
+  const { user, system } = process.cpuUsage(before);
+  assert.match(output, /LAST-WORD"/);
+  // Copying the remaining text for every line takes over ten seconds here.
+  assert.ok(user + system < 3_000_000, `redraw used ${(user + system) / 1000} ms of CPU`);
+});
+
 test("activity footer keeps stable controls pinned across density toggles", () => {
   const position = (output: string, value: string): [number, number] => {
     const lines = output.split("\n");

@@ -211,7 +211,12 @@ export function npmInstallInvocation(
 async function runNpmInstall(version: string): Promise<void> {
   const { command, args } = npmInstallInvocation(version);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "inherit" });
+    const child = spawn(command, args, {
+      stdio: "inherit",
+      // cmd.exe searches the current directory before PATH, and an update
+      // usually starts in the exposed workspace, where ChatGPT can write files.
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
+    });
     child.once("error", reject);
     child.once("close", (status) => {
       if (status === 0) resolve();
