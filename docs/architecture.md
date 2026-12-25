@@ -103,7 +103,7 @@ Command status, retained output reads, cancellation, repository reads, and mutat
 
 ## Request profiling
 
-Set `GLOSSA_TIMING_LOGS=1` to emit one metadata-only JSON timing event after each handled relay route response. Events contain only a bounded operation label, HTTP status, and total relay duration. MCP operation labels include only known tool names; device identifiers, paths, command arguments, output, tokens, account identifiers, and request bodies are never logged. Requests rejected by application-level parsing before route handling are outside this timing boundary. Profiling is disabled by default and adds no response listener on the hot path when disabled.
+Set `GLOSSA_TIMING_LOGS=1` to emit one metadata-only JSON timing event after each handled relay route response. Events contain only a bounded operation label, HTTP status, and total relay duration. MCP operation labels include only known tool names; device identifiers, paths, command arguments, output, tokens, account identifiers, and request bodies are never logged. The duration includes reading and parsing the request body. Profiling is disabled by default and adds no response listener on the hot path when disabled.
 
 ## Hosted request deadlines
 

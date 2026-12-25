@@ -1,5 +1,11 @@
 import type { NextFunction, Request, Response } from "express";
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import {
+  createRemoteJWKSet,
+  errors,
+  jwtVerify,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+} from "jose";
 import type { RelayConfig } from "./config.js";
 import {
   consoleRelaySecuritySink,
@@ -8,20 +14,37 @@ import {
   type RelaySecuritySurface,
 } from "./security-event.js";
 
-const jwksByIssuer = new Map<
-  string,
-  ReturnType<typeof createRemoteJWKSet>
->();
+class SigningKeysUnavailableError extends Error {}
 
-function jwksForIssuer(issuer: string): ReturnType<typeof createRemoteJWKSet> {
+const jwksByIssuer = new Map<string, JWTVerifyGetKey>();
+
+/**
+ * Separates a token the published keys reject from keys the relay could not
+ * fetch, so an identity-provider outage is not reported as a bad token.
+ */
+function jwksForIssuer(issuer: string): JWTVerifyGetKey {
   const existing = jwksByIssuer.get(issuer);
   if (existing) return existing;
-  const created = createRemoteJWKSet(
+  const remote = createRemoteJWKSet(
     new URL(".well-known/jwks.json", issuer),
     { timeoutDuration: 5_000 },
   );
-  jwksByIssuer.set(issuer, created);
-  return created;
+  const getKey: JWTVerifyGetKey = async (header, token) => {
+    try {
+      return await remote(header, token);
+    } catch (error) {
+      if (
+        error instanceof errors.JWKSNoMatchingKey ||
+        error instanceof errors.JWKSMultipleMatchingKeys ||
+        error instanceof errors.JOSENotSupported
+      ) {
+        throw error;
+      }
+      throw new SigningKeysUnavailableError();
+    }
+  };
+  jwksByIssuer.set(issuer, getKey);
+  return getKey;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -147,7 +170,18 @@ export function requireAuth(
         claims: verified.payload,
       };
       next();
-    } catch {
+    } catch (error) {
+      if (error instanceof SigningKeysUnavailableError) {
+        emitRelaySecurityEvent(
+          activeSecuritySink,
+          surface,
+          "signing_keys_unavailable",
+        );
+        // A 401 here would make clients discard a valid token and sign in again.
+        response.setHeader("Retry-After", "5");
+        response.status(503).json({ error: "identity_provider_unavailable" });
+        return;
+      }
       emitRelaySecurityEvent(
         activeSecuritySink,
         surface,

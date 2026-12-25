@@ -1,4 +1,4 @@
-import { lstat, realpath, stat } from "node:fs/promises";
+import { lstat, open, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { WorkerError } from "./errors.js";
@@ -23,6 +23,44 @@ function isWithin(root: string, candidate: string): boolean {
     relative === "" ||
     (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
   );
+}
+
+// Folds names a filesystem may treat as equal: letter case, NTFS stream
+// suffixes, Windows trailing dots and spaces, and characters HFS+ ignores.
+function foldFileName(name: string): string {
+  return name
+    .replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "")
+    .replace(/:.*$/s, "")
+    .replace(/[. ]+$/, "")
+    .toLowerCase();
+}
+
+// Git accepts any directory with a valid HEAD, not only one named ".git".
+async function isGitDirectory(directory: string): Promise<boolean> {
+  const head = path.join(directory, "HEAD");
+  try {
+    const headStat = await lstat(head);
+    if (headStat.isSymbolicLink()) return true;
+    if (!headStat.isFile()) return false;
+    const handle = await open(head);
+    try {
+      // Git itself reads no more than this.
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(256), 0, 256, 0);
+      return /^(?:ref:\s*refs\/|[0-9a-f]{40})/i.test(
+        buffer.toString("latin1", 0, bytesRead),
+      );
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
+}
+
+function gitMetadataError(): WorkerError {
+  return new WorkerError("git_metadata_refused");
 }
 
 export function validateRelativePath(value: string): string {
@@ -79,10 +117,47 @@ export async function canonicalizeRoot(
 }
 
 export class PathPolicy {
-  private constructor(readonly root: string) {}
+  private constructor(
+    readonly root: string,
+    private readonly allowGitMetadataChanges: boolean,
+  ) {}
 
-  static async create(candidate: string): Promise<PathPolicy> {
-    return new PathPolicy(await canonicalizeRoot(candidate));
+  static async create(
+    candidate: string,
+    { allowGitMetadataChanges = false } = {},
+  ): Promise<PathPolicy> {
+    return new PathPolicy(
+      await canonicalizeRoot(candidate),
+      allowGitMetadataChanges,
+    );
+  }
+
+  /**
+   * Git runs programs named by its own metadata, such as core.fsmonitor and
+   * hooks, so changing that metadata is command execution. Pass canonical paths:
+   * they resolve Windows short names such as GIT~1.
+   */
+  async refuseGitMetadataChange(
+    target: string,
+    kind: "file" | "directory",
+  ): Promise<void> {
+    if (this.allowGitMetadataChanges) return;
+    const names = path.relative(this.root, target).split(path.sep).map(foldFileName);
+    if (
+      names.includes(".git") ||
+      names.at(-1) === ".gitmodules" ||
+      // Creating HEAD is what turns a prepared directory into a repository.
+      (kind === "file" && names.at(-1) === "head")
+    ) {
+      throw gitMetadataError();
+    }
+    for (
+      let directory = path.dirname(target);
+      isWithin(this.root, directory);
+      directory = path.dirname(directory)
+    ) {
+      if (await isGitDirectory(directory)) throw gitMetadataError();
+    }
   }
 
   async resolveExisting(relativePath: string): Promise<string> {

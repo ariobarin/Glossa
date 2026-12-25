@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Pool } from "pg";
 import { Store } from "./store.js";
@@ -27,6 +28,7 @@ function storeFixture(...rowSets: unknown[][]): {
         rows,
       };
     },
+    on() {},
     async end() {},
   };
   return {
@@ -100,4 +102,31 @@ test("keeps a concurrent disabled-account conflict rejected", async () => {
 
   assert.equal(await store.accountIdForSubject(subject), null);
   assert.equal(calls.length, 2);
+});
+
+test("survives a database restart on idle and busy connections", async (context) => {
+  context.mock.method(process.stderr, "write", () => true);
+  const lost = Object.assign(new Error("terminating connection"), { code: "57P01" });
+  const releases: unknown[] = [];
+  const client = Object.assign(new EventEmitter(), {
+    async query(sql: string) {
+      if (sql === "ROLLBACK") throw new Error("Client is not queryable.");
+      return { rows: [], rowCount: 0 };
+    },
+    release: (broken: unknown) => releases.push(broken),
+  });
+  const pool = Object.assign(new EventEmitter(), { connect: async () => client });
+  const store = new Store("postgres://unused", pool as unknown as Pool);
+
+  // An "error" event without a listener throws, which would stop the relay.
+  assert.doesNotThrow(() => pool.emit("error", lost));
+  await assert.rejects(
+    store.transaction(async () => {
+      client.emit("error", lost);
+      throw lost;
+    }),
+    (error) => error === lost,
+  );
+  assert.deepEqual(releases, [true]);
+  assert.equal(client.listenerCount("error"), 0);
 });

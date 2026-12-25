@@ -150,11 +150,14 @@ Device management authority is scoped to the token's own account, and enrolling 
 - validate existing paths and nearest writable ancestors locally;
 - reject absolute paths and lexical parent escapes;
 - revalidate root-relative paths for every structured file operation, including directory creation, deletion, and moves;
+- without `system` access, refuse to create, change, move, or delete `.git`, `.gitmodules`, a file named `HEAD`, or anything inside a Git directory, because Git runs programs named by its own metadata; the check covers nested repositories, bare repositories, letter case, and Windows name aliases;
 - reject deleting or moving the exposed root, reject existing move destinations and self-nesting directory moves, and require an explicit recursive flag before deleting non-empty directories;
 - stream directory entries into bounded traversal state, skip links and unavailable files during listing and search, and cap entries, files, bytes, matches, lines, returned content, and elapsed local scan time;
 - preserve discovered native filenames; prefix POSIX names containing literal backslashes with `./` so they remain safely reusable, and normalize returned separators only on Windows;
 - preserve correct case-sensitive or case-insensitive comparison for the host;
 - verify Windows junction and reparse-point behavior and POSIX symlink behavior whenever path enforcement changes.
+
+**Limits:** ordinary project files stay writable with `workspace` access, including files that local tools later run, such as package scripts, build files, and hook scripts kept outside Git metadata (`.husky/`). Review changes before running them. Deleting a directory also deletes any repository nested inside it.
 
 ### System-command authority
 

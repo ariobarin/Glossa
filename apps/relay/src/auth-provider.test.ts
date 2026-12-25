@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { Response } from "express";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
   requireAuth,
   subjectIsAllowedIdentity,
@@ -58,6 +61,73 @@ test("emits identifier-free OAuth failure events", async () => {
     category: "authentication_required",
   }]);
   assert.deepEqual(Object.keys(events[0]!).sort(), ["category", "event", "surface"]);
+});
+
+test("a signing-key outage is temporary, not an invalid token", async (t) => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid: "current", alg: "RS256" };
+  let available = false;
+  const provider = createServer((_request, response) => {
+    response.writeHead(available ? 200 : 503, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(available ? { keys: [jwk] } : {}));
+  });
+  await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    provider.closeAllConnections();
+    provider.close();
+  });
+  const issuer = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/`;
+  const audience = "https://mcp.glossa.test/";
+  const sign = (kid: string) =>
+    new SignJWT({ scope: "glossa:access" })
+      .setProtectedHeader({ alg: "RS256", kid })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setSubject("google-oauth2|account")
+      .setExpirationTime("5m")
+      .sign(privateKey);
+
+  const events: RelaySecurityEvent[] = [];
+  const middleware = requireAuth(
+    config({ GLOSSA_AUTH0_ISSUER: issuer }),
+    "glossa:access",
+    (event) => events.push(event),
+  );
+  const send = async (token: string) => {
+    const result = { status: 0, headers: new Map<string, string>(), admitted: false };
+    const response = {
+      setHeader: (name: string, value: string) => result.headers.set(name, value),
+      status: (code: number) => {
+        result.status = code;
+        return response;
+      },
+      json: () => response,
+    } as unknown as Response;
+    const request = {
+      header: () => `Bearer ${token}`,
+    } as unknown as AuthenticatedRequest;
+    await middleware(request, response, () => {
+      result.admitted = true;
+    });
+    return result;
+  };
+
+  const valid = await sign("current");
+  const outage = await send(valid);
+  assert.equal(outage.status, 503);
+  assert.equal(outage.headers.has("WWW-Authenticate"), false);
+  assert.equal(outage.headers.get("Retry-After"), "5");
+
+  available = true;
+  assert.equal((await send(valid)).admitted, true);
+
+  const unknownKey = await send(await sign("retired"));
+  assert.equal(unknownKey.status, 401);
+  assert.match(unknownKey.headers.get("WWW-Authenticate") ?? "", /error="invalid_token"/);
+  assert.deepEqual(events.map((event) => event.category), [
+    "signing_keys_unavailable",
+    "invalid_token",
+  ]);
 });
 
 test("managed identity defaults to Google subjects", () => {

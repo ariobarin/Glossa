@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -169,6 +169,114 @@ test("workspace access permits guarded file writes but not commands", async (con
   });
   assert.equal(commandResult.ok, false);
   assert.equal(commandResult.error?.code, "command_access_disabled");
+});
+
+async function gitMetadataFixture(context: test.TestContext): Promise<string> {
+  const root = await temporaryDirectory(context);
+  for (const gitDirectory of [".git", "vendor/lib/.git", "mirror.git"]) {
+    await mkdir(path.join(root, gitDirectory, "hooks"), { recursive: true });
+    await writeFile(path.join(root, gitDirectory, "HEAD"), "ref: refs/heads/main\n");
+    await writeFile(path.join(root, gitDirectory, "config"), "[core]\n");
+  }
+  // Everything Git needs except HEAD.
+  await mkdir(path.join(root, "planted", "objects"), { recursive: true });
+  await mkdir(path.join(root, "planted", "refs"));
+  await mkdir(path.join(root, "submodule"));
+  await writeFile(path.join(root, "submodule", ".git"), "gitdir: ../elsewhere\n");
+  await writeFile(path.join(root, ".gitmodules"), "");
+  await writeFile(path.join(root, "note.txt"), "ref: refs/heads/main\n");
+  return root;
+}
+
+const requestId = "00000000-0000-4000-8000-000000000050";
+
+test("workspace access cannot change Git metadata", async (context) => {
+  const root = await gitMetadataFixture(context);
+  const worker = await LocalWorker.create(root, "workspace");
+  context.after(async () => await worker.shutdown());
+
+  const jobs: Parameters<LocalWorker["handle"]>[0][] = [
+    ...[
+      ".git/hooks/pre-commit",
+      "vendor/lib/.git/hooks/post-checkout",
+      "mirror.git/hooks/post-checkout",
+      "planted/HEAD",
+      "planted/head",
+      "planted/.git",
+      "planted/.gitmodules",
+      "planted/.GIT",
+      "planted/.git.",
+      "planted/.git::$INDEX_ALLOCATION",
+      "planted/HEAD::$DATA",
+      "planted/.g\u200cit",
+    ].map((target) =>
+      ({ type: "write_file", requestId, path: target, content: "x" }) as const
+    ),
+    {
+      type: "edit_file",
+      requestId,
+      path: ".git/config",
+      edits: [{ oldText: "[core]", newText: "[core]\n\tfsmonitor = calc" }],
+    },
+    { type: "make_directory", requestId, path: "planted/.git/hooks", recursive: true },
+    { type: "make_directory", requestId, path: "mirror.git/objects" },
+    { type: "delete_path", requestId, path: ".git", recursive: true },
+    { type: "delete_path", requestId, path: "submodule/.git" },
+    { type: "delete_path", requestId, path: ".gitmodules" },
+    { type: "move_path", requestId, source: "planted", destination: "vendor/.git" },
+    { type: "move_path", requestId, source: "note.txt", destination: "planted/HEAD" },
+    { type: "move_path", requestId, source: "note.txt", destination: ".git/hooks/pre-push" },
+    { type: "move_path", requestId, source: ".git", destination: "old-git" },
+  ];
+  for (const job of jobs) {
+    const result = await worker.handle(job);
+    assert.equal(result.error?.code, "git_metadata_refused", JSON.stringify(job));
+  }
+  assert.equal(await readFile(path.join(root, ".git", "config"), "utf8"), "[core]\n");
+  await assert.rejects(readFile(path.join(root, "planted", "HEAD")), { code: "ENOENT" });
+});
+
+test("workspace access still changes ordinary files near Git metadata", async (context) => {
+  const root = await gitMetadataFixture(context);
+  const worker = await LocalWorker.create(root, "workspace");
+  context.after(async () => await worker.shutdown());
+
+  // A stray file named HEAD does not make its directory a repository.
+  await writeFile(path.join(root, "planted", "HEAD"), "diff --git a/x b/x\n");
+  const jobs: Parameters<LocalWorker["handle"]>[0][] = [
+    ...[
+      ".gitignore",
+      ".gitattributes",
+      "planted/config",
+      "vendor/lib/index.ts",
+      "head.ts",
+    ].map((target) =>
+      ({ type: "write_file", requestId, path: target, content: "x" }) as const
+    ),
+    { type: "make_directory", requestId, path: ".github/workflows", recursive: true },
+    { type: "make_directory", requestId, path: "Head" },
+    { type: "move_path", requestId, source: "head.ts", destination: "Head/index.ts" },
+    { type: "read_file", requestId, path: ".git/config" },
+    { type: "delete_path", requestId, path: "vendor", recursive: true },
+  ];
+  for (const job of jobs) {
+    const result = await worker.handle(job);
+    assert.equal(result.ok, true, JSON.stringify({ job, result }));
+  }
+});
+
+test("system access can change Git metadata", async (context) => {
+  const root = await gitMetadataFixture(context);
+  const worker = await LocalWorker.create(root, "system");
+  context.after(async () => await worker.shutdown());
+
+  const result = await worker.handle({
+    type: "write_file",
+    requestId,
+    path: ".git/hooks/pre-commit",
+    content: "#!/bin/sh\n",
+  });
+  assert.equal(result.ok, true);
 });
 
 test("system access preserves full local command execution", async (context) => {

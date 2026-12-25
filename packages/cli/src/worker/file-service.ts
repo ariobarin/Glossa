@@ -1290,12 +1290,14 @@ export class FileService {
       relativePath,
       recursive,
     );
+    await this.policy.refuseGitMetadataChange(initial.target, "directory");
     if (initial.exists) return { created: false };
     return await withFileWriteLock(initial.target, async () => {
       const current = await this.policy.resolveWritableDirectory(
         relativePath,
         recursive,
       );
+      await this.policy.refuseGitMetadataChange(current.target, "directory");
       if (current.exists) return { created: false };
       try {
         await mkdir(current.target, { recursive });
@@ -1336,6 +1338,10 @@ export class FileService {
           "Only regular files and directories can be deleted.",
         );
       }
+      await this.policy.refuseGitMetadataChange(
+        target,
+        targetStat.isDirectory() ? "directory" : "file",
+      );
       try {
         if (targetStat.isDirectory()) {
           if (recursive) {
@@ -1396,6 +1402,9 @@ export class FileService {
             "Only regular files and directories can be moved.",
           );
         }
+        const kind = sourceStat.isDirectory() ? "directory" : "file";
+        await this.policy.refuseGitMetadataChange(source, kind);
+        await this.policy.refuseGitMetadataChange(destination, kind);
         if (sourceStat.isDirectory() && isPathWithin(source, destination)) {
           throw new WorkerError(
             "invalid_destination",
@@ -1474,6 +1483,7 @@ export class FileService {
     }
 
     let target = await this.policy.resolveWritableFile(relativePath);
+    await this.policy.refuseGitMetadataChange(target, "file");
     return await withFileWriteLock(target, async () => {
       let existingMode: number | undefined;
       try {
@@ -1494,6 +1504,7 @@ export class FileService {
       try {
         await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
         target = await this.policy.resolveWritableFile(relativePath);
+        await this.policy.refuseGitMetadataChange(target, "file");
         const tempStat = await lstat(temporary);
         if (!tempStat.isFile() || tempStat.isSymbolicLink()) {
           throw new WorkerError("unsafe_temporary_file", "The atomic write temporary file changed.");

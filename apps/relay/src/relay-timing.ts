@@ -59,12 +59,11 @@ export function relayOperation(request: Pick<Request, "path" | "body">): string 
 export function relayTimingMiddleware(sink: RelayTimingSink): RequestHandler {
   return (request, response, next) => {
     const startedAt = performance.now();
-    const operation = relayOperation(request);
     response.once("finish", () => {
       try {
         sink({
           event: "relay_request_timing",
-          operation,
+          operation: relayOperation(request),
           status: response.statusCode,
           durationMs: Math.round((performance.now() - startedAt) * 1000) / 1000,
         });

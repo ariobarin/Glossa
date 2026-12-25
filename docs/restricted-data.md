@@ -65,6 +65,7 @@ The guard is deliberately fail-closed for recognizable authentication data:
 - Command output is checked as it arrives, retaining overlap between chunks so a token split across writes is still detected.
 - When command output is blocked, Glossa clears captured standard output and error, terminates the process tree, and returns only a fixed safe error. It never includes the matched value in the error.
 - Explicit placeholders such as `<redacted>`, `replace-me`, and sample values remain usable in code and documentation.
+- Source code that only handles credentials remains usable: references, types, schemas, and calls such as `password: z.string().min(8)`, regular expressions, file paths, and interface text such as "Password is required". Every quoted string inside such an expression is still checked, including a fallback after an environment lookup, and an expression longer than 1,024 characters is blocked.
 - The deterministic review fixture includes `npm run restricted-output`, which emits a synthetic provider-shaped value across two output chunks and schedules a delayed file write. The expected result is `restricted_data_blocked`, no matched value, process termination, and no delayed file.
 
 The detector covers high-confidence forms including private-key headers, authorization headers, credential-bearing URLs, common provider token formats, and labeled key, token, secret, password, MFA, and OTP assignments. High precision is intentional to avoid making ordinary source review unusable.

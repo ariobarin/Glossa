@@ -85,7 +85,9 @@ export class LocalWorker {
     root: string,
     accessProfile: WorkerAccessProfile = DEFAULT_WORKER_ACCESS_PROFILE,
   ): Promise<LocalWorker> {
-    const policy = await PathPolicy.create(root);
+    const policy = await PathPolicy.create(root, {
+      allowGitMetadataChanges: workerPermissions(accessProfile).runCommands,
+    });
     return new LocalWorker(
       accessProfile,
       policy,
