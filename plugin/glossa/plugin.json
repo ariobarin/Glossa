@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "glossa",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Let ChatGPT work on a project on your computer through the Glossa relay and a local worker you start.",
   "author": {
     "name": "Ario Barin Ostovary",
@@ -36,8 +36,8 @@
         "privacyPolicyURL": "https://glossa.sh/privacy",
         "termsOfServiceURL": "https://glossa.sh/terms",
         "defaultPrompt": [
+          "List my connected workspaces and their access.",
           "Find where authentication is handled in my local project and explain the flow.",
-          "Run my project's test suite locally and summarize any failures.",
           "Update the README in my local project with the current setup steps."
         ],
         "composerIcon": "./assets/glossa.svg",
@@ -100,7 +100,7 @@
         "commerce_description": "Glossa does not sell products or process payments."
       },
       "publication": {
-        "release_notes": "Updates the Glossa icon to the transparent symbol so it sits cleanly on light and dark backgrounds. No changes to tools, permissions, or authentication."
+        "release_notes": "All three starter prompts now work with the default access level. No changes to tools, permissions, or authentication."
       }
     }
   }

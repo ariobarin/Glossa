@@ -20,12 +20,16 @@ asset="glossa-${operating_system}-${architecture}"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf "$temporary_directory"' EXIT HUP INT TERM
 releases="$temporary_directory/releases.json"
+release_fields="$temporary_directory/release-fields"
 
 curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: glossa-installer" \
   "$repository_api" -o "$releases"
+# GitHub answers with one line of JSON. Put each field on its own line so the
+# first match below is the newest release and not the oldest.
+tr ',' '\n' < "$releases" > "$release_fields"
 
-binary_url="$(sed -n "s|.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*/${asset}\\)\".*|\\1|p" "$releases" | head -n 1)"
-checksum_url="$(sed -n "s|.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*/${asset}\\.sha256\\)\".*|\\1|p" "$releases" | head -n 1)"
+binary_url="$(sed -n "s|.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*/${asset}\\)\".*|\\1|p" "$release_fields" | head -n 1)"
+checksum_url="$(sed -n "s|.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*/${asset}\\.sha256\\)\".*|\\1|p" "$release_fields" | head -n 1)"
 if [ -z "$binary_url" ] || [ -z "$checksum_url" ]; then
   echo "No Glossa direct-install release supports this computer yet. Use npm or try again after the next release." >&2
   exit 1

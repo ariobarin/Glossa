@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { Marked, Parser } from "marked";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SITE_ORIGIN = "https://glossa.sh";
+const SOCIAL_IMAGE_ALT = "Codex ran out. Keep going with ChatGPT.";
 
 export const PAGE_GROUPS = [
   {
@@ -258,6 +260,28 @@ ${groups}
       </nav>`;
 }
 
+// Link previews in chat apps and social feeds read these tags. site/index.html
+// carries the same set by hand, and npm run site:check requires it on every page.
+function renderSocialTags(route, title, description) {
+  const url = `${SITE_ORIGIN}${route}`;
+  const image = `${SITE_ORIGIN}/og.png`;
+  return `    <link rel="canonical" href="${url}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Glossa" />
+    <meta property="og:url" content="${url}" />
+    <meta property="og:title" content="${escapeHtml(title)}" />
+    <meta property="og:description" content="${escapeHtml(description)}" />
+    <meta property="og:image" content="${image}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="${SOCIAL_IMAGE_ALT}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapeHtml(title)}" />
+    <meta name="twitter:description" content="${escapeHtml(description)}" />
+    <meta name="twitter:image" content="${image}" />
+    <meta name="twitter:image:alt" content="${SOCIAL_IMAGE_ALT}" />`;
+}
+
 function renderPage(pageConfig, page) {
   const body = renderBody(page.markdown, page.bodyTokens);
   const sectionNavigation = renderSectionNavigation(page.bodyTokens);
@@ -285,6 +309,7 @@ ${copyPageButton}
     <meta name="description" content="${escapeHtml(page.summary)}" />
     <meta name="theme-color" content="#111016" />
     <title>${escapeHtml(pageConfig.tabTitle)} | Glossa</title>
+${renderSocialTags(pageConfig.route, page.title, page.summary)}
     <link rel="icon" href="/glossa-symbol.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-192.png" type="image/png" sizes="192x192" />
     <link rel="stylesheet" href="/styles.css?v=43" />

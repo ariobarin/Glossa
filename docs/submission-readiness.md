@@ -4,7 +4,7 @@ This is the release-owner GO / NO-GO sheet for publishing Glossa to the OpenAI p
 
 ## Current verdict
 
-**Listed.** Plugin version `0.1.0` is live in the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ad2768d567c8191a369d9f6e6c79d11) as of 2026-10-21. Version `0.1.1` only changes the icon to the transparent symbol. Per [Restricted Data review](restricted-data.md), the listing alone does not establish a qualifying Restricted Data outcome. Record OpenAI's answer to the reviewer-notes question with this decision before treating that gate as closed.
+**Listed.** Plugin version `0.1.0` is live in the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ad2768d567c8191a369d9f6e6c79d11) as of 2026-10-21. Version `0.1.1` only changes the icon to the transparent symbol. Version `0.1.2` replaces the starter prompt that needed `system` access, so all three work with the default `workspace` access. Per [Restricted Data review](restricted-data.md), the listing alone does not establish a qualifying Restricted Data outcome. Record OpenAI's answer to the reviewer-notes question with this decision before treating that gate as closed.
 
 The pre-listing verdict and gates follow and still apply until that outcome is recorded.
 
