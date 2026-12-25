@@ -72,6 +72,17 @@ const expectedFooter = readChrome(
   landingPage.path,
 );
 const inconsistentPages = new Set();
+const socialPreviewTags = [
+  '<link rel="canonical" href="https://glossa.sh/',
+  '<meta property="og:url" content="https://glossa.sh/',
+  '<meta property="og:title" content="',
+  '<meta property="og:description" content="',
+  '<meta property="og:image" content="https://glossa.sh/og.png" />',
+  '<meta property="og:image:width" content="1200" />',
+  '<meta property="og:image:height" content="630" />',
+  '<meta name="twitter:card" content="summary_large_image" />',
+  '<meta name="twitter:image" content="https://glossa.sh/og.png" />',
+];
 
 for (const page of pages) {
   const header = readChrome(page.html, "header", "site-header page-width", page.path);
@@ -80,6 +91,7 @@ for (const page of pages) {
   if (header !== expectedHeader || footer !== expectedFooter) {
     inconsistentPages.add(page.name);
   }
+  requireAll(page.html, socialPreviewTags, `${page.name} social preview`);
 
   if (generatedPages.has(page.name)) {
     requireAll(page.html, [
@@ -103,6 +115,19 @@ if (missingGeneratedPages.length > 0) {
 if (inconsistentPages.size > 0) {
   throw new Error(`Site chrome differs in: ${[...inconsistentPages].join(", ")}`);
 }
+
+// Every page points its link preview at this image and declares its size.
+const socialPreviewImage = await readFile(join(siteDirectory, "og.png"));
+assert.equal(
+  socialPreviewImage.subarray(1, 4).toString("latin1"),
+  "PNG",
+  "site/og.png must be a PNG image",
+);
+assert.deepEqual(
+  [socialPreviewImage.readUInt32BE(16), socialPreviewImage.readUInt32BE(20)],
+  [1200, 630],
+  "site/og.png must be 1200 by 630 pixels to match the declared preview size",
+);
 
 const styles = await readFile(join(siteDirectory, "styles.css"), "utf8");
 if (styles.includes(".docs-shell .site-header")) {

@@ -43,17 +43,22 @@ const server = createServer((request, response) => {
   const origin = `http://127.0.0.1:${server.address().port}`;
   if (request.url === "/releases") {
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify([{
+    // The newest release comes first. The older one has no files to download,
+    // so the smoke fails if an installer picks it.
+    response.end(JSON.stringify([
+      { version: packageJson.version, base: origin },
+      { version: "0.0.1", base: `${origin}/older` },
+    ].map(({ version, base }) => ({
       draft: false,
-      tag_name: `cli-v${packageJson.version}`,
+      tag_name: `cli-v${version}`,
       assets: [
-        { name: assetName, browser_download_url: `${origin}/${assetName}` },
+        { name: assetName, browser_download_url: `${base}/${assetName}` },
         {
           name: `${assetName}.sha256`,
-          browser_download_url: `${origin}/${assetName}.sha256`,
+          browser_download_url: `${base}/${assetName}.sha256`,
         },
       ],
-    }]));
+    }))));
   } else if (request.url === `/${assetName}`) {
     response.end(binary);
   } else if (request.url === `/${assetName}.sha256`) {
